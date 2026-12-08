@@ -62,6 +62,12 @@ from zoneinfo import ZoneInfo
 import joblib
 import numpy as np
 import pandas as pd
+
+from aifx_ohlc_validation import (
+    add_4h_bucket_diagnostics,
+    clean_ohlc_source,
+    ohlc_valid_mask,
+)
 import pytest
 import yfinance as yf
 from sklearn.dummy import DummyClassifier
@@ -384,6 +390,9 @@ def _app_namespace(frame_factory):
         "DEFAULT_SPREAD_PIPS": _app_literal("DEFAULT_SPREAD_PIPS"),
         "LOOKAHEAD_BARS": _app_literal("LOOKAHEAD_BARS"),
         "has_contiguous_hourly_window": has_contiguous_hourly_window,
+        "ohlc_valid_mask": ohlc_valid_mask,
+        "clean_ohlc_source": clean_ohlc_source,
+        "add_4h_bucket_diagnostics": add_4h_bucket_diagnostics,
         # 停止理由の記録はテストごとに新しい空のレジストリを使う。
         "_LOAD_STOP_REASONS": {},
         "_LOAD_STOP_WARNED": set(),
