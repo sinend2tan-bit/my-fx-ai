@@ -720,3 +720,31 @@ def test_off_hour_source_timestamp_cannot_replace_missing_hour(monkeypatch):
     assert scan_quality["validated_source_rows"] == 1599
     assert scan_quality["dropped_underfull_4h_buckets"] == 1
     assert scan_quality["complete_4h_buckets"] == 399
+
+
+def test_weekday_missing_4h_bucket_resets_app_and_scanner_features_and_app_labels(monkeypatch):
+    frame = make_frame(n=1600, tz="UTC", seed=41)
+    missing_h1 = frame.index[800:804]
+    gap_bucket = missing_h1[0]
+    next_bucket = gap_bucket + pd.Timedelta(hours=4)
+    later_bucket = gap_bucket + pd.Timedelta(hours=4 * 25)
+    altered = frame.drop(index=missing_h1)
+
+    scan_series, app_out = _run_both_4h(monkeypatch, altered)
+
+    # The incomplete source bucket is not created. The first bucket after the
+    # weekday gap begins a fresh indicator segment and is therefore ineligible
+    # until its own rolling features have warmed up.
+    assert gap_bucket not in scan_series.index
+    assert gap_bucket not in app_out.index
+    assert next_bucket not in scan_series.index
+    assert next_bucket not in app_out.index
+    assert later_bucket in scan_series.index
+    assert later_bucket in app_out.index
+
+    # The App's 8-bar label window immediately before the missing bucket must
+    # not bridge the gap, while a later contiguous window remains labelable.
+    before_gap = gap_bucket - pd.Timedelta(hours=4)
+    assert before_gap in app_out.index
+    assert pd.isna(app_out.loc[before_gap, "Target"])
+    assert pd.notna(app_out.loc[later_bucket, "Target"])
