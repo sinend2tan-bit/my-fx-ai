@@ -67,9 +67,10 @@ def split_hourly_segments(frame):
 def forward_four_hour_bar_gap_allowed(prev_ts, next_ts):
     """Return whether adjacent UTC 4h bucket starts form an allowed step.
 
-    Consecutive 4h buckets are continuous. The regular FX weekend closure is
-    allowed only from Friday/Saturday to Monday and only within the existing
-    80-hour outer bound. Any weekday missing bucket is a discontinuity.
+    Consecutive 4h buckets are continuous. The observed complete-bucket
+    weekend transition on this UTC grid is exactly Friday 16:00 to Monday
+    00:00 (56 hours). Wider or shorter jumps are not inferred to be closure:
+    they could conceal a missing reopened bucket.
     """
     diff = next_ts - prev_ts
     if diff <= pd.Timedelta(0):
