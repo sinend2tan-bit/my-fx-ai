@@ -725,15 +725,15 @@ def test_app_4h_data_contract_rejects_legacy_model_but_keeps_other_intervals():
         "features": features,
         "model": _tiny_model(),
     }
-    updated_4h_payload = {**legacy_payload, "data_contract_version": 2}
+    updated_4h_payload = {**legacy_payload, "data_contract_version": 3}
 
-    assert ns["_model_data_contract_version"]("4h") == 2
+    assert ns["_model_data_contract_version"]("4h") == 3
     assert ns["_model_data_contract_matches"](legacy_payload, "4h") is False
     assert ns["_model_data_contract_matches"](updated_4h_payload, "4h") is True
     assert ns["_model_data_contract_version"]("1h") == 1
     assert ns["_model_data_contract_matches"](legacy_payload, "1h") is True
     assert ns["_model_data_contract_matches"](
-        {**legacy_payload, "data_contract_version": "2"}, "4h"
+        {**legacy_payload, "data_contract_version": "3"}, "4h"
     ) is False
 
 
