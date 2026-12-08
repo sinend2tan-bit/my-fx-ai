@@ -455,7 +455,7 @@ def test_split_four_hour_segments_splits_weekday_gap_but_keeps_weekend():
 
 def test_scanner_indicators_reset_after_four_hour_weekday_gap():
     index = pd.date_range("2026-01-05 00:00", periods=80, freq="4h", tz="UTC")
-    gap_pos = 40
+    gap_pos = 24  # Friday 00:00 UTC; a weekday missing bucket
     frame = _synthetic_ohlcv(index.delete(gap_pos))
     segments = split_four_hour_segments(frame)
     out = pd.concat([
