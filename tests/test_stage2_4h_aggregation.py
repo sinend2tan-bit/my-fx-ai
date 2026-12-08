@@ -724,7 +724,7 @@ def test_off_hour_source_timestamp_cannot_replace_missing_hour(monkeypatch):
 
 def test_weekday_missing_4h_bucket_resets_app_and_scanner_features_and_app_labels(monkeypatch):
     frame = make_frame(n=1600, tz="UTC", seed=41)
-    missing_h1 = frame.index[800:804]
+    missing_h1 = frame.index[840:844]  # Monday 00:00 UTC bucket
     gap_bucket = missing_h1[0]
     next_bucket = gap_bucket + pd.Timedelta(hours=4)
     later_bucket = gap_bucket + pd.Timedelta(hours=4 * 25)
