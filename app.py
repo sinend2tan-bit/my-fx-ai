@@ -1439,6 +1439,7 @@ def _load_and_process_data_cached(ticker, period, interval, label=""):
                 }
             if not segments:
                 return None, None
+            latest_segment_start = segments[-1].index[0]
             df = pd.concat(
                 [_calculate_app_segment_features(segment, require_full_ema200=False) for segment in segments]
             ).sort_index()
@@ -1500,7 +1501,7 @@ def _load_and_process_data_cached(ticker, period, interval, label=""):
                 "message": "最新の確定1時間足が特徴量の準備条件を満たしていないため、古い足へ切り替えず分析を保留しました。",
             }
         if interval == "4h" and (
-            result.empty or df.index[-1] not in result.index
+            result.empty or result.index[-1] < latest_segment_start
         ):
             return None, {
                 "code": "latest_four_hour_segment_not_ready",
