@@ -79,7 +79,7 @@ def forward_four_hour_bar_gap_allowed(prev_ts, next_ts):
 def has_contiguous_four_hourly_window(index):
     """Return True only when every adjacent pair follows the 4h time rule."""
     timestamps = pd.DatetimeIndex(index)
-    if timestamps.tz is None or timestamps.hasnans:
+    if timestamps.tz is None or str(timestamps.tz) != "UTC" or timestamps.hasnans:
         return False
     if timestamps.has_duplicates or not timestamps.is_monotonic_increasing:
         return False
@@ -97,8 +97,12 @@ def has_contiguous_four_hourly_window(index):
 
 def split_four_hour_segments(frame):
     """Split validated UTC 4h bars at disallowed gaps, preserving weekend spans."""
-    if not isinstance(frame.index, pd.DatetimeIndex) or frame.index.tz is None:
-        raise ValueError("4h segment input requires a timezone-aware DatetimeIndex")
+    if (
+        not isinstance(frame.index, pd.DatetimeIndex)
+        or frame.index.tz is None
+        or str(frame.index.tz) != "UTC"
+    ):
+        raise ValueError("4h segment input requires a UTC DatetimeIndex")
     timestamps = frame.index
     if timestamps.hasnans:
         raise ValueError("4h segment index contains NaT")
