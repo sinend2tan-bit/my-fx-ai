@@ -64,6 +64,10 @@ from aifx_ohlc_validation import (
     clean_ohlc_source,
     ohlc_valid_mask,
 )
+from aifx_time_validation import (
+    has_contiguous_four_hourly_window,
+    split_four_hour_segments,
+)
 import pytest
 import yfinance as yf
 
@@ -207,6 +211,8 @@ def _app_namespace(frame_factory):
         "ohlc_valid_mask": ohlc_valid_mask,
         "clean_ohlc_source": clean_ohlc_source,
         "add_4h_bucket_diagnostics": add_4h_bucket_diagnostics,
+        "has_contiguous_four_hourly_window": has_contiguous_four_hourly_window,
+        "split_four_hour_segments": split_four_hour_segments,
         "_LOAD_STOP_REASONS": {},
         "_LOAD_STOP_WARNED": set(),
     }
