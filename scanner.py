@@ -1544,7 +1544,8 @@ def bars(ticker, interval="1h", period="60d"):
 
      # 1時間足は指標計算前に連続区間へ分割する。平日欠損の前後で
     # rolling/EMA/return状態を引き継がず、週末休場だけを許容する。
-    latest_confirmed_index = raw.index[-1] if interval in ("1h", "4h") else None
+    latest_confirmed_index = raw.index[-1] if interval == "1h" else None
+    latest_four_hour_segment_start = None
     rows_before_features = len(raw) if data_quality is not None else None
     if interval == "1h":
         hourly_segments = split_hourly_segments(raw)
@@ -1555,6 +1556,8 @@ def bars(ticker, interval="1h", period="60d"):
         )
     elif interval == "4h":
         four_hour_segments = split_four_hour_segments(raw)
+        if four_hour_segments:
+            latest_four_hour_segment_start = four_hour_segments[-1].index[0]
         feature_df = (
             pd.concat([add_indicators(segment, require_full_ema200=False) for segment in four_hour_segments]).sort_index()
             if four_hour_segments
@@ -1579,12 +1582,21 @@ def bars(ticker, interval="1h", period="60d"):
         subset=FEATURE_COLUMNS + ["ATR", "Close"]
     )
 
-    if interval in ("1h", "4h") and (
+    if interval == "1h" and (
         feature_df.empty or latest_confirmed_index not in feature_df.index
     ):
         print(
             f"[LATEST SEGMENT NOT READY] {ticker} {interval}: "
             "latest confirmed bar is not feature-eligible; refusing stale fallback"
+        )
+        return None
+    if interval == "4h" and (
+        feature_df.empty or latest_four_hour_segment_start is None
+        or feature_df.index[-1] < latest_four_hour_segment_start
+    ):
+        print(
+            f"[LATEST SEGMENT NOT READY] {ticker} {interval}: "
+            "latest 4h segment has no eligible feature row; refusing stale fallback"
         )
         return None
 
