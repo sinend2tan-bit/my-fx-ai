@@ -507,9 +507,11 @@ def _assert_both_agree_on_bins(scan_series, out, adopted_last_bin):
     """両実装の採用区間が一致し、最新の採用区間が期待どおりである
     ことと、共通部分の OHLC が完全一致することを確認する。"""
     assert out is not None
-    # 両実装とも同じ採用系列の接尾辞（ウォームアップ差は一定）。
+    # App/Scanner のウォームアップ差は、連続segmentごとに発生する。
+    # 欠損bucketで複数segmentに分かれた場合もその差分を正しく数える。
+    segment_count = len(split_four_hour_segments(scan_series))
     assert len(out) - len(scan_series) == (
-        SCANNER_FEATURE_WARMUP - APP_FEATURE_WARMUP
+        segment_count * (SCANNER_FEATURE_WARMUP - APP_FEATURE_WARMUP)
     )
     assert out.index[-1] == scan_series.index[-1] == adopted_last_bin
     pd.testing.assert_frame_equal(
