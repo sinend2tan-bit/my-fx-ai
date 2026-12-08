@@ -630,6 +630,16 @@ def update_forecast_history(items, df, ticker, interval, horizon=LOOKAHEAD_BARS)
                 continue
             # 1時間足の予測採点では、週末休場以外の欠損をまたいで
             # horizon 本数を数えない。学習・Scanner側と同じ連続性ルールを適用する。
+            if interval == "4h" and not has_contiguous_four_hourly_window(
+                idx_utc[base_pos:target_pos + 1]
+            ):
+                item.update({
+                    "status": "UNEVALUABLE_DISCONTINUOUS",
+                    "evaluated_at": datetime.now(JST).isoformat(),
+                    "evaluation_note": "評価期間中に4時間足の不連続があるため採点対象外",
+                })
+                changed = True
+                continue
             if interval == "1h" and not has_contiguous_hourly_window(
                 idx_utc[base_pos:target_pos + 1]
             ):
@@ -734,6 +744,15 @@ def update_entry_tracking_outcomes(items, df, ticker, interval, horizon=8):
                 # 1時間足の候補価格追跡でも、欠損時間をまたいで
                 # horizon 本を数えない。予測履歴・学習ラベルと同じ
                 # 連続性ルールを適用し、曖昧な結果は採点しない。
+                if interval == "4h" and not has_contiguous_four_hourly_window(
+                    pd.DatetimeIndex([previous_ts, current_ts])
+                ):
+                    item["status"] = "UNEVALUABLE_DISCONTINUOUS"
+                    item["evaluated_at"] = datetime.now(JST).isoformat()
+                    item["evaluation_note"] = "評価期間中に4時間足の不連続があるため候補価格を採点対象外"
+                    changed = True
+                    discontinuous = True
+                    break
                 if interval == "1h" and not has_contiguous_hourly_window(
                     pd.DatetimeIndex([previous_ts, current_ts])
                 ):
