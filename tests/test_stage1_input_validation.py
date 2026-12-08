@@ -62,6 +62,12 @@ from zoneinfo import ZoneInfo
 import joblib
 import numpy as np
 import pandas as pd
+
+from aifx_ohlc_validation import (
+    add_4h_bucket_diagnostics,
+    clean_ohlc_source,
+    ohlc_valid_mask,
+)
 import pytest
 import yfinance as yf
 from sklearn.dummy import DummyClassifier
@@ -384,6 +390,9 @@ def _app_namespace(frame_factory):
         "DEFAULT_SPREAD_PIPS": _app_literal("DEFAULT_SPREAD_PIPS"),
         "LOOKAHEAD_BARS": _app_literal("LOOKAHEAD_BARS"),
         "has_contiguous_hourly_window": has_contiguous_hourly_window,
+        "ohlc_valid_mask": ohlc_valid_mask,
+        "clean_ohlc_source": clean_ohlc_source,
+        "add_4h_bucket_diagnostics": add_4h_bucket_diagnostics,
         # 停止理由の記録はテストごとに新しい空のレジストリを使う。
         "_LOAD_STOP_REASONS": {},
         "_LOAD_STOP_WARNED": set(),
@@ -635,13 +644,14 @@ def _model_namespace():
         "FEATURE_COLUMNS": _app_literal("FEATURE_COLUMNS"),
         "LOOKAHEAD_BARS": _app_literal("LOOKAHEAD_BARS"),
         "MODEL_VERSION": _app_literal("MODEL_VERSION"),
+        "DATA_CONTRACT_VERSION_BY_INTERVAL": _app_literal("DATA_CONTRACT_VERSION_BY_INTERVAL"),
         "APP_CLASS_LABELS": _app_literal("APP_CLASS_LABELS"),
         "datetime": datetime,
         "JST": ZoneInfo("Asia/Tokyo"),
     }
     # AIFX-APP-PERSIST-20261113-01: 保存処理が _save_trained_model に
     # 分離されたため、抽出対象へ追加する（依存の列挙は従来どおり）。
-    for fname in ("_model_filename", "_save_trained_model", "_fixed_class_metrics", "analyze_signal_with_backtest"):
+    for fname in ("_model_filename", "_model_data_contract_version", "_model_data_contract_matches", "_save_trained_model", "_fixed_class_metrics", "analyze_signal_with_backtest"):
         code = compile(
             ast.Module(body=[_extract_function(fname)], type_ignores=[]),
             "app_extract",
@@ -704,6 +714,27 @@ def _save_model_file(ns, tmp_path, monkeypatch, version, model):
 def test_app_model_version_is_11():
     # 段階1で 6→7、段階2で 7→8、RSI・1h区間分離・EMA200 warm-upの変更を反映。
     assert _app_literal("MODEL_VERSION") == 11
+
+
+
+def test_app_4h_data_contract_rejects_legacy_model_but_keeps_other_intervals():
+    ns, _st = _model_namespace()
+    features = _app_literal("FEATURE_COLUMNS")
+    legacy_payload = {
+        "version": 11,
+        "features": features,
+        "model": _tiny_model(),
+    }
+    updated_4h_payload = {**legacy_payload, "data_contract_version": 2}
+
+    assert ns["_model_data_contract_version"]("4h") == 2
+    assert ns["_model_data_contract_matches"](legacy_payload, "4h") is False
+    assert ns["_model_data_contract_matches"](updated_4h_payload, "4h") is True
+    assert ns["_model_data_contract_version"]("1h") == 1
+    assert ns["_model_data_contract_matches"](legacy_payload, "1h") is True
+    assert ns["_model_data_contract_matches"](
+        {**legacy_payload, "data_contract_version": "2"}, "4h"
+    ) is False
 
 
 def test_app_clears_stale_model_save_status_at_start():

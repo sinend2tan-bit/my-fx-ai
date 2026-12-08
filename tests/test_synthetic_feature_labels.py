@@ -45,6 +45,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+from aifx_ohlc_validation import (
+    add_4h_bucket_diagnostics,
+    clean_ohlc_source,
+    ohlc_valid_mask,
+)
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -452,6 +458,9 @@ APP_LOAD_NS = {
     "yf": _yf_app,
     "st": _LoadStreamlitStub(),
     "has_contiguous_hourly_window": has_contiguous_hourly_window,
+    "ohlc_valid_mask": ohlc_valid_mask,
+    "clean_ohlc_source": clean_ohlc_source,
+    "add_4h_bucket_diagnostics": add_4h_bucket_diagnostics,
     "_LOAD_STOP_REASONS": {},
     "_LOAD_STOP_WARNED": set(),
 }
