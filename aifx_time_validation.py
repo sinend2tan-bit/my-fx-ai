@@ -16,8 +16,13 @@ def forward_hourly_bar_gap_allowed(prev_ts, next_ts):
         return False
     if diff == pd.Timedelta(hours=1):
         return True
-    if prev_ts.weekday() in (4, 5) and next_ts.weekday() == 0:
-        return diff <= pd.Timedelta(hours=80)
+    if (
+        prev_ts.weekday() == 4
+        and prev_ts.hour == 16
+        and next_ts.weekday() == 0
+        and next_ts.hour == 0
+    ):
+        return diff == pd.Timedelta(hours=56)
     return False
 
 
