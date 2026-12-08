@@ -402,6 +402,15 @@ def test_four_hour_continuity_accepts_regular_bars_and_weekend_closure():
     assert (weekend[1] - weekend[0]) == pd.Timedelta(hours=56)
     assert has_contiguous_four_hourly_window(weekend)
 
+    # A 4h bucket missing immediately after the regular weekend reopen must
+    # not be hidden by a broad 80h allowance.
+    missing_reopen_bucket = pd.DatetimeIndex([
+        "2026-11-06 16:00+00:00",
+        "2026-11-09 04:00+00:00",
+    ])
+    assert (missing_reopen_bucket[1] - missing_reopen_bucket[0]) == pd.Timedelta(hours=60)
+    assert not has_contiguous_four_hourly_window(missing_reopen_bucket)
+
 
 def test_four_hour_continuity_rejects_weekday_missing_bucket():
     index = pd.DatetimeIndex([
