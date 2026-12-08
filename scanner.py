@@ -1829,7 +1829,7 @@ def bars(ticker, interval="1h", period="60d"):
         # 窓自体が存在しない行（insufficient_future）の判定不能は
         # pd.NA として False と区別する。
         audit_check = True
-        if apply_continuity_check:
+        if interval == "1h":
             label_audit = pd.DataFrame(
                 {
                     "continuity_valid": pd.array(
@@ -1894,7 +1894,7 @@ def bars(ticker, interval="1h", period="60d"):
     # 段階3: 監査フレームは1時間足の経路でのみ生成・保持する（仕様書3.5）。
     # 4時間足・日足には付与しない。永続化せず、特徴量・予測記録・
     # 公開ステータスには含めない。
-    if apply_continuity_check:
+    if interval == "1h":
         training_df.attrs["label_audit"] = label_audit
 
 
