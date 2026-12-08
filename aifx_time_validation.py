@@ -57,3 +57,69 @@ def split_hourly_segments(frame):
             start = position
     segments.append(frame.iloc[start:].copy())
     return segments
+
+
+def forward_four_hour_bar_gap_allowed(prev_ts, next_ts):
+    """Return whether adjacent UTC 4h bucket starts form an allowed step.
+
+    Consecutive 4h buckets are continuous. The regular FX weekend closure is
+    allowed only from Friday/Saturday to Monday and only within the existing
+    80-hour outer bound. Any weekday missing bucket is a discontinuity.
+    """
+    diff = next_ts - prev_ts
+    if diff <= pd.Timedelta(0):
+        return False
+    if diff == pd.Timedelta(hours=4):
+        return True
+    if prev_ts.weekday() in (4, 5) and next_ts.weekday() == 0:
+        return diff <= pd.Timedelta(hours=80)
+    return False
+
+
+def has_contiguous_four_hourly_window(index):
+    """Return True only when every adjacent pair follows the 4h time rule."""
+    timestamps = pd.DatetimeIndex(index)
+    if timestamps.tz is None or timestamps.hasnans:
+        return False
+    if timestamps.has_duplicates or not timestamps.is_monotonic_increasing:
+        return False
+    if any(
+        ts.minute != 0 or ts.second != 0 or ts.microsecond != 0
+        or ts.nanosecond != 0 or ts.hour % 4 != 0
+        for ts in timestamps
+    ):
+        return False
+    return all(
+        forward_four_hour_bar_gap_allowed(timestamps[i], timestamps[i + 1])
+        for i in range(len(timestamps) - 1)
+    )
+
+
+def split_four_hour_segments(frame):
+    """Split validated UTC 4h bars at disallowed gaps, preserving weekend spans."""
+    if not isinstance(frame.index, pd.DatetimeIndex) or frame.index.tz is None:
+        raise ValueError("4h segment input requires a timezone-aware DatetimeIndex")
+    timestamps = frame.index
+    if timestamps.hasnans:
+        raise ValueError("4h segment index contains NaT")
+    if timestamps.has_duplicates or not timestamps.is_monotonic_increasing:
+        raise ValueError("4h segment index must be unique and increasing")
+    if any(
+        ts.minute != 0 or ts.second != 0 or ts.microsecond != 0
+        or ts.nanosecond != 0 or ts.hour % 4 != 0
+        for ts in timestamps
+    ):
+        raise ValueError("4h segment index must align to the UTC 4h grid")
+    if len(frame) == 0:
+        return []
+
+    segments = []
+    start = 0
+    for position in range(1, len(frame)):
+        if not forward_four_hour_bar_gap_allowed(
+            timestamps[position - 1], timestamps[position]
+        ):
+            segments.append(frame.iloc[start:position].copy())
+            start = position
+    segments.append(frame.iloc[start:].copy())
+    return segments
