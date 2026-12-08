@@ -313,12 +313,20 @@ def test_app_4h_gap_bin_excluded_by_both(monkeypatch):
     assert scan is not None
     scan_series = scan.attrs["latest_features"]
     assert gap_bin not in scan_series.index
-    _assert_suffix_of_expected(scan_series, expected, SCANNER_FEATURE_WARMUP)
+    segment_before_gap = expected.loc[expected.index < gap_bin]
+    segment_after_gap = expected.loc[expected.index > gap_bin]
+    expected_feature_index = segment_before_gap.index[SCANNER_FEATURE_WARMUP:].append(
+        segment_after_gap.index[SCANNER_FEATURE_WARMUP:]
+    )
+    assert scan_series.index.equals(expected_feature_index)
 
     ns, _st = _app_namespace(lambda: gapped.copy())
     out = ns["load_and_process_data"]("USDJPY=X", "90d", "4h")
     assert gap_bin not in out.index
-    _assert_suffix_of_expected(out, expected, APP_FEATURE_WARMUP)
+    expected_app_index = segment_before_gap.index[APP_FEATURE_WARMUP:].append(
+        segment_after_gap.index[APP_FEATURE_WARMUP:]
+    )
+    assert out.index.equals(expected_app_index)
     pd.testing.assert_frame_equal(
         out.loc[scan_series.index, OHLC], scan_series[OHLC]
     )
