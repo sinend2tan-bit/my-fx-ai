@@ -623,9 +623,10 @@ def test_duplicate_timestamps_three_distinct_bin_rejected(monkeypatch):
     scan_series, out = _run_both_4h(monkeypatch, frame)
     assert bin_start not in scan_series.index
     assert bin_start not in out.index
-    # 採用区間の総数は 399 で、両実装とも最終区間まで一致する。
-    assert len(out) == 399 - APP_FEATURE_WARMUP
-    assert len(scan_series) == 399 - SCANNER_FEATURE_WARMUP
+    # 欠損bucketで2区間に分かれるため、各区間の先頭warm-upを
+    # 独立して除外する（旧来の全系列1回だけのwarm-upではない）。
+    assert len(out) == 399 - 2 * APP_FEATURE_WARMUP
+    assert len(scan_series) == 399 - 2 * SCANNER_FEATURE_WARMUP
     _assert_both_agree_on_bins(scan_series, out, base.index[-4])
 
 
