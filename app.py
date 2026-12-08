@@ -1531,7 +1531,12 @@ def _load_and_process_data_cached(ticker, period, interval, label=""):
         if source_ohlc_diagnostics is not None:
             result.attrs["source_ohlc_diagnostics"] = dict(source_ohlc_diagnostics)
         return result, None
-    except Exception:
+    except Exception as exc:
+        if interval == "4h":
+            print(
+                f"[4H FEATURE STOP] {ticker}: "
+                f"{type(exc).__name__}: {str(exc)[:180]}"
+            )
         return None, None
 
 
