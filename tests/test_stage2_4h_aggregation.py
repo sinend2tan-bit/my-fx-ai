@@ -763,3 +763,18 @@ def test_weekday_missing_4h_bucket_resets_app_and_scanner_features_and_app_label
     assert before_gap in app_out.index
     assert pd.isna(app_out.loc[before_gap, "Target"])
     assert pd.notna(app_out.loc[later_bucket, "Target"])
+
+
+def test_latest_short_4h_segment_does_not_fallback_to_previous_segment(monkeypatch):
+    frame = make_frame(n=1600, tz="UTC", seed=42)
+    # Keep 210 complete buckets before the gap and only 10 complete buckets
+    # after it. Total bars still meet Scanner's 220-bucket minimum, but the
+    # newest segment cannot independently satisfy feature warm-up.
+    removed = frame.index[840:844].append(frame.index[884:])
+    short_latest = frame.drop(index=removed)
+
+    stub_scanner_download(monkeypatch, short_latest)
+    assert scanner.bars("USDJPY=X", interval="4h", period="90d") is None
+
+    ns, _st = _app_namespace(lambda: short_latest.copy())
+    assert ns["load_and_process_data"]("USDJPY=X", "90d", "4h") is None
