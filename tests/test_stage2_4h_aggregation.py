@@ -780,3 +780,59 @@ def test_latest_short_4h_segment_does_not_fallback_to_previous_segment(monkeypat
 
     ns, _st = _app_namespace(lambda: short_latest.copy())
     assert ns["load_and_process_data"]("USDJPY=X", "90d", "4h") is None
+
+
+# ---------------------------------------------------------------------------
+# 最新segmentのfeature warm-up境界（App 15/16、Scanner 19/20）
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "latest_segment_bars, expected_ready",
+    [(APP_FEATURE_WARMUP, False), (APP_FEATURE_WARMUP + 1, True)],
+)
+def test_app_latest_segment_feature_warmup_boundary(
+    monkeypatch, latest_segment_bars, expected_ready
+):
+    # 先行segmentは十分長く、総行数もAppの最低条件を満たす。
+    # 最新segmentだけがfeature warm-up境界の直前／直後になるよう構成する。
+    frame = make_frame(n=(210 + latest_segment_bars) * 4, tz="UTC", seed=43)
+    gap_start = 210 * 4
+    removed = frame.index[gap_start:gap_start + 4]
+    tail_start = gap_start + 4 + latest_segment_bars * 4
+    removed = removed.append(frame.index[tail_start:])
+    split_frame = frame.drop(index=removed)
+
+    ns, _st = _app_namespace(lambda: split_frame.copy())
+    out = ns["load_and_process_data"]("USDJPY=X", "90d", "4h")
+    if expected_ready:
+        assert out is not None
+        latest_segment_start = frame.index[gap_start + 4]
+        assert out.index[-1] >= latest_segment_start
+    else:
+        assert out is None
+
+
+@pytest.mark.parametrize(
+    "latest_segment_bars, expected_ready",
+    [(SCANNER_FEATURE_WARMUP, False), (SCANNER_FEATURE_WARMUP + 1, True)],
+)
+def test_scanner_latest_segment_feature_warmup_boundary(
+    monkeypatch, latest_segment_bars, expected_ready
+):
+    # Scannerの全体最低行数（220 bucket）を満たしたうえで、
+    # 最新segmentが19/20 bucketの境界にあることを検証する。
+    frame = make_frame(n=(210 + latest_segment_bars) * 4, tz="UTC", seed=44)
+    gap_start = 210 * 4
+    removed = frame.index[gap_start:gap_start + 4]
+    tail_start = gap_start + 4 + latest_segment_bars * 4
+    removed = removed.append(frame.index[tail_start:])
+    split_frame = frame.drop(index=removed)
+
+    stub_scanner_download(monkeypatch, split_frame)
+    result = scanner.bars("USDJPY=X", interval="4h", period="90d")
+    if expected_ready:
+        assert result is not None
+        latest_segment_start = frame.index[gap_start + 4]
+        assert result.attrs["latest_features"].index[-1] >= latest_segment_start
+    else:
+        assert result is None
