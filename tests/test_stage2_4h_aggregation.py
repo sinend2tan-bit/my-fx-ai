@@ -795,7 +795,7 @@ def test_app_latest_segment_feature_warmup_boundary(
 ):
     # 先行segmentは十分長く、総行数もAppの最低条件を満たす。
     # 最新segmentだけがfeature warm-up境界の直前／直後になるよう構成する。
-    frame = make_frame(n=(210 + latest_segment_bars) * 4, tz="UTC", seed=43)
+    frame = make_frame(n=(211 + latest_segment_bars) * 4, tz="UTC", seed=43)
     gap_start = 210 * 4
     removed = frame.index[gap_start:gap_start + 4]
     tail_start = gap_start + 4 + latest_segment_bars * 4
@@ -821,7 +821,7 @@ def test_scanner_latest_segment_feature_warmup_boundary(
 ):
     # Scannerの全体最低行数（220 bucket）を満たしたうえで、
     # 最新segmentが19/20 bucketの境界にあることを検証する。
-    frame = make_frame(n=(210 + latest_segment_bars) * 4, tz="UTC", seed=44)
+    frame = make_frame(n=(211 + latest_segment_bars) * 4, tz="UTC", seed=44)
     gap_start = 210 * 4
     removed = frame.index[gap_start:gap_start + 4]
     tail_start = gap_start + 4 + latest_segment_bars * 4
