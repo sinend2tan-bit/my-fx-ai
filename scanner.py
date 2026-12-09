@@ -13,7 +13,12 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from aifx_time_validation import has_contiguous_hourly_window, split_hourly_segments
+from aifx_time_validation import (
+    has_contiguous_hourly_window,
+    split_hourly_segments,
+    forward_four_hour_bar_gap_allowed,
+    split_four_hour_segments,
+)
 from aifx_ohlc_validation import (
     add_4h_bucket_diagnostics,
     clean_ohlc_source,
@@ -1540,12 +1545,22 @@ def bars(ticker, interval="1h", period="60d"):
      # 1時間足は指標計算前に連続区間へ分割する。平日欠損の前後で
     # rolling/EMA/return状態を引き継がず、週末休場だけを許容する。
     latest_confirmed_index = raw.index[-1] if interval == "1h" else None
+    latest_four_hour_segment_start = None
     rows_before_features = len(raw) if data_quality is not None else None
     if interval == "1h":
         hourly_segments = split_hourly_segments(raw)
         feature_df = (
             pd.concat([add_indicators(segment, require_full_ema200=True) for segment in hourly_segments]).sort_index()
             if hourly_segments
+            else raw.iloc[0:0].copy()
+        )
+    elif interval == "4h":
+        four_hour_segments = split_four_hour_segments(raw)
+        if four_hour_segments:
+            latest_four_hour_segment_start = four_hour_segments[-1].index[0]
+        feature_df = (
+            pd.concat([add_indicators(segment, require_full_ema200=False) for segment in four_hour_segments]).sort_index()
+            if four_hour_segments
             else raw.iloc[0:0].copy()
         )
     else:
@@ -1573,6 +1588,15 @@ def bars(ticker, interval="1h", period="60d"):
         print(
             f"[LATEST SEGMENT NOT READY] {ticker} {interval}: "
             "latest confirmed bar is not feature-eligible; refusing stale fallback"
+        )
+        return None
+    if interval == "4h" and (
+        feature_df.empty or latest_four_hour_segment_start is None
+        or feature_df.index[-1] < latest_four_hour_segment_start
+    ):
+        print(
+            f"[LATEST SEGMENT NOT READY] {ticker} {interval}: "
+            "latest 4h segment has no eligible feature row; refusing stale fallback"
         )
         return None
 
@@ -1612,7 +1636,7 @@ def bars(ticker, interval="1h", period="60d"):
     # 付けず、理由別に分類する。分類の優先順位は
     # insufficient_future → discontinuous → other（仕様書2.5）。
     # 理由は Target の NaN から推定せず、ここで明示的に記録する。
-    apply_continuity_check = interval == "1h"
+    apply_continuity_check = interval in ("1h", "4h")
     feature_row_count = len(feature_df)
     looped_row_count = max(0, feature_row_count - LOOKAHEAD_BARS)
     label_reasons = [""] * feature_row_count
@@ -1624,7 +1648,12 @@ def bars(ticker, interval="1h", period="60d"):
             for pair_pos in range(LOOKAHEAD_BARS):
                 prev_ts = feature_index[i + pair_pos]
                 next_ts = feature_index[i + pair_pos + 1]
-                if not _forward_bar_gap_allowed(prev_ts, next_ts):
+                gap_allowed = (
+                    _forward_bar_gap_allowed(prev_ts, next_ts)
+                    if interval == "1h"
+                    else forward_four_hour_bar_gap_allowed(prev_ts, next_ts)
+                )
+                if not gap_allowed:
                     label_reasons[i] = "discontinuous"
                     first_bad_pair_prev[i] = prev_ts
                     first_bad_pair_next[i] = next_ts
@@ -1800,7 +1829,7 @@ def bars(ticker, interval="1h", period="60d"):
         # 窓自体が存在しない行（insufficient_future）の判定不能は
         # pd.NA として False と区別する。
         audit_check = True
-        if apply_continuity_check:
+        if interval == "1h":
             label_audit = pd.DataFrame(
                 {
                     "continuity_valid": pd.array(
@@ -1865,7 +1894,7 @@ def bars(ticker, interval="1h", period="60d"):
     # 段階3: 監査フレームは1時間足の経路でのみ生成・保持する（仕様書3.5）。
     # 4時間足・日足には付与しない。永続化せず、特徴量・予測記録・
     # 公開ステータスには含めない。
-    if apply_continuity_check:
+    if interval == "1h":
         training_df.attrs["label_audit"] = label_audit
 
 

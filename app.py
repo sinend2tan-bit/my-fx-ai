@@ -20,7 +20,11 @@ import plotly.graph_objects as go
 import streamlit as st
 import yfinance as yf
 
-from aifx_time_validation import has_contiguous_hourly_window
+from aifx_time_validation import (
+    has_contiguous_hourly_window,
+    has_contiguous_four_hourly_window,
+    split_four_hour_segments,
+)
 from aifx_ohlc_validation import (
     add_4h_bucket_diagnostics,
     clean_ohlc_source,
@@ -104,7 +108,7 @@ DEFAULT_SPREAD_PIPS = {
 LOOKAHEAD_BARS = 8
 MODEL_VERSION = 11
 # The 4h source-row eligibility contract changes independently of model features.
-DATA_CONTRACT_VERSION_BY_INTERVAL = {"4h": 2}
+DATA_CONTRACT_VERSION_BY_INTERVAL = {"4h": 3}
 
 st.markdown("""
 <style>
@@ -626,6 +630,16 @@ def update_forecast_history(items, df, ticker, interval, horizon=LOOKAHEAD_BARS)
                 continue
             # 1時間足の予測採点では、週末休場以外の欠損をまたいで
             # horizon 本数を数えない。学習・Scanner側と同じ連続性ルールを適用する。
+            if interval == "4h" and not has_contiguous_four_hourly_window(
+                idx_utc[base_pos:target_pos + 1]
+            ):
+                item.update({
+                    "status": "UNEVALUABLE_DISCONTINUOUS",
+                    "evaluated_at": datetime.now(JST).isoformat(),
+                    "evaluation_note": "評価期間中に4時間足の不連続があるため採点対象外",
+                })
+                changed = True
+                continue
             if interval == "1h" and not has_contiguous_hourly_window(
                 idx_utc[base_pos:target_pos + 1]
             ):
@@ -730,6 +744,15 @@ def update_entry_tracking_outcomes(items, df, ticker, interval, horizon=8):
                 # 1時間足の候補価格追跡でも、欠損時間をまたいで
                 # horizon 本を数えない。予測履歴・学習ラベルと同じ
                 # 連続性ルールを適用し、曖昧な結果は採点しない。
+                if interval == "4h" and not has_contiguous_four_hourly_window(
+                    pd.DatetimeIndex([previous_ts, current_ts])
+                ):
+                    item["status"] = "UNEVALUABLE_DISCONTINUOUS"
+                    item["evaluated_at"] = datetime.now(JST).isoformat()
+                    item["evaluation_note"] = "評価期間中に4時間足の不連続があるため候補価格を採点対象外"
+                    changed = True
+                    discontinuous = True
+                    break
                 if interval == "1h" and not has_contiguous_hourly_window(
                     pd.DatetimeIndex([previous_ts, current_ts])
                 ):
@@ -1406,6 +1429,20 @@ def _load_and_process_data_cached(ticker, period, interval, label=""):
             df = pd.concat(
                 [_calculate_app_segment_features(segment, require_full_ema200=True) for segment in segments]
             ).sort_index()
+        elif interval == "4h":
+            try:
+                segments = split_four_hour_segments(df)
+            except ValueError as exc:
+                return None, {
+                    "code": "four_hour_timestamp_integrity_failed",
+                    "message": f"4時間足の時刻連続性を確認できないため、分析を停止しました（{type(exc).__name__}）。",
+                }
+            if not segments:
+                return None, None
+            latest_segment_start = segments[-1].index[0]
+            df = pd.concat(
+                [_calculate_app_segment_features(segment, require_full_ema200=False) for segment in segments]
+            ).sort_index()
         else:
             df = _calculate_app_segment_features(df, require_full_ema200=False)
 
@@ -1427,6 +1464,11 @@ def _load_and_process_data_cached(ticker, period, interval, label=""):
             # 1時間足の学習ラベルは、シグナル足から未来8本までの
             # 全隣接時刻が連続している場合だけ生成する。週末休場は許容する。
             if interval == "1h" and not has_contiguous_hourly_window(
+                df.index[i:i + LOOKAHEAD_BARS + 1]
+            ):
+                discontinuous_label_timestamps.add(df.index[i])
+                continue
+            if interval == "4h" and not has_contiguous_four_hourly_window(
                 df.index[i:i + LOOKAHEAD_BARS + 1]
             ):
                 discontinuous_label_timestamps.add(df.index[i])
@@ -1458,6 +1500,13 @@ def _load_and_process_data_cached(ticker, period, interval, label=""):
                 "code": "latest_hourly_segment_not_ready",
                 "message": "最新の確定1時間足が特徴量の準備条件を満たしていないため、古い足へ切り替えず分析を保留しました。",
             }
+        if interval == "4h" and (
+            result.empty or result.index[-1] < latest_segment_start
+        ):
+            return None, {
+                "code": "latest_four_hour_segment_not_ready",
+                "message": "最新の確定4時間足区間が特徴量の準備条件を満たしていないため、古い区間へ切り替えず分析を保留しました。",
+            }
         if data_quality is not None:
             # (4) 特徴量計算による除外と、ラベル判定段階の理由別計上。
             # 不連続ラベル行は特徴量が有効な行に限って計上し、末尾の
@@ -1482,7 +1531,12 @@ def _load_and_process_data_cached(ticker, period, interval, label=""):
         if source_ohlc_diagnostics is not None:
             result.attrs["source_ohlc_diagnostics"] = dict(source_ohlc_diagnostics)
         return result, None
-    except Exception:
+    except Exception as exc:
+        if interval == "4h":
+            print(
+                f"[4H FEATURE STOP] {ticker}: "
+                f"{type(exc).__name__}: {str(exc)[:180]}"
+            )
         return None, None
 
 

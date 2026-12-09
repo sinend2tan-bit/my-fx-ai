@@ -64,6 +64,10 @@ from aifx_ohlc_validation import (
     clean_ohlc_source,
     ohlc_valid_mask,
 )
+from aifx_time_validation import (
+    has_contiguous_four_hourly_window,
+    split_four_hour_segments,
+)
 import pytest
 import yfinance as yf
 
@@ -207,6 +211,8 @@ def _app_namespace(frame_factory):
         "ohlc_valid_mask": ohlc_valid_mask,
         "clean_ohlc_source": clean_ohlc_source,
         "add_4h_bucket_diagnostics": add_4h_bucket_diagnostics,
+        "has_contiguous_four_hourly_window": has_contiguous_four_hourly_window,
+        "split_four_hour_segments": split_four_hour_segments,
         "_LOAD_STOP_REASONS": {},
         "_LOAD_STOP_WARNED": set(),
     }
@@ -313,12 +319,20 @@ def test_app_4h_gap_bin_excluded_by_both(monkeypatch):
     assert scan is not None
     scan_series = scan.attrs["latest_features"]
     assert gap_bin not in scan_series.index
-    _assert_suffix_of_expected(scan_series, expected, SCANNER_FEATURE_WARMUP)
+    segment_before_gap = expected.loc[expected.index < gap_bin]
+    segment_after_gap = expected.loc[expected.index > gap_bin]
+    expected_feature_index = segment_before_gap.index[SCANNER_FEATURE_WARMUP:].append(
+        segment_after_gap.index[SCANNER_FEATURE_WARMUP:]
+    )
+    assert scan_series.index.equals(expected_feature_index)
 
     ns, _st = _app_namespace(lambda: gapped.copy())
     out = ns["load_and_process_data"]("USDJPY=X", "90d", "4h")
     assert gap_bin not in out.index
-    _assert_suffix_of_expected(out, expected, APP_FEATURE_WARMUP)
+    expected_app_index = segment_before_gap.index[APP_FEATURE_WARMUP:].append(
+        segment_after_gap.index[APP_FEATURE_WARMUP:]
+    )
+    assert out.index.equals(expected_app_index)
     pd.testing.assert_frame_equal(
         out.loc[scan_series.index, OHLC], scan_series[OHLC]
     )
@@ -493,9 +507,11 @@ def _assert_both_agree_on_bins(scan_series, out, adopted_last_bin):
     """両実装の採用区間が一致し、最新の採用区間が期待どおりである
     ことと、共通部分の OHLC が完全一致することを確認する。"""
     assert out is not None
-    # 両実装とも同じ採用系列の接尾辞（ウォームアップ差は一定）。
+    # App/Scanner のウォームアップ差は、連続segmentごとに発生する。
+    # 欠損bucketで複数segmentに分かれた場合もその差分を正しく数える。
+    segment_count = len(split_four_hour_segments(scan_series))
     assert len(out) - len(scan_series) == (
-        SCANNER_FEATURE_WARMUP - APP_FEATURE_WARMUP
+        segment_count * (SCANNER_FEATURE_WARMUP - APP_FEATURE_WARMUP)
     )
     assert out.index[-1] == scan_series.index[-1] == adopted_last_bin
     pd.testing.assert_frame_equal(
@@ -609,9 +625,10 @@ def test_duplicate_timestamps_three_distinct_bin_rejected(monkeypatch):
     scan_series, out = _run_both_4h(monkeypatch, frame)
     assert bin_start not in scan_series.index
     assert bin_start not in out.index
-    # 採用区間の総数は 399 で、両実装とも最終区間まで一致する。
-    assert len(out) == 399 - APP_FEATURE_WARMUP
-    assert len(scan_series) == 399 - SCANNER_FEATURE_WARMUP
+    # 欠損bucketで2区間に分かれるため、各区間の先頭warm-upを
+    # 独立して除外する（旧来の全系列1回だけのwarm-upではない）。
+    assert len(out) == 399 - 2 * APP_FEATURE_WARMUP
+    assert len(scan_series) == 399 - 2 * SCANNER_FEATURE_WARMUP
     _assert_both_agree_on_bins(scan_series, out, base.index[-4])
 
 
@@ -720,3 +737,102 @@ def test_off_hour_source_timestamp_cannot_replace_missing_hour(monkeypatch):
     assert scan_quality["validated_source_rows"] == 1599
     assert scan_quality["dropped_underfull_4h_buckets"] == 1
     assert scan_quality["complete_4h_buckets"] == 399
+
+
+def test_weekday_missing_4h_bucket_resets_app_and_scanner_features_and_app_labels(monkeypatch):
+    frame = make_frame(n=1600, tz="UTC", seed=41)
+    missing_h1 = frame.index[840:844]  # Monday 00:00 UTC bucket
+    gap_bucket = missing_h1[0]
+    next_bucket = gap_bucket + pd.Timedelta(hours=4)
+    later_bucket = gap_bucket + pd.Timedelta(hours=4 * 25)
+    altered = frame.drop(index=missing_h1)
+
+    scan_series, app_out = _run_both_4h(monkeypatch, altered)
+
+    # The incomplete source bucket is not created. The first bucket after the
+    # weekday gap begins a fresh indicator segment and is therefore ineligible
+    # until its own rolling features have warmed up.
+    assert gap_bucket not in scan_series.index
+    assert gap_bucket not in app_out.index
+    assert next_bucket not in scan_series.index
+    assert next_bucket not in app_out.index
+    assert later_bucket in scan_series.index
+    assert later_bucket in app_out.index
+
+    # The App's 8-bar label window immediately before the missing bucket must
+    # not bridge the gap, while a later contiguous window remains labelable.
+    before_gap = gap_bucket - pd.Timedelta(hours=4)
+    assert before_gap in app_out.index
+    assert pd.isna(app_out.loc[before_gap, "Target"])
+    assert pd.notna(app_out.loc[later_bucket, "Target"])
+
+
+def test_latest_short_4h_segment_does_not_fallback_to_previous_segment(monkeypatch):
+    frame = make_frame(n=1600, tz="UTC", seed=42)
+    # Keep 210 complete buckets before the gap and only 10 complete buckets
+    # after it. Total bars still meet Scanner's 220-bucket minimum, but the
+    # newest segment cannot independently satisfy feature warm-up.
+    removed = frame.index[840:844].append(frame.index[884:])
+    short_latest = frame.drop(index=removed)
+
+    stub_scanner_download(monkeypatch, short_latest)
+    assert scanner.bars("USDJPY=X", interval="4h", period="90d") is None
+
+    ns, _st = _app_namespace(lambda: short_latest.copy())
+    assert ns["load_and_process_data"]("USDJPY=X", "90d", "4h") is None
+
+
+# ---------------------------------------------------------------------------
+# 最新segmentのfeature warm-up境界（App 15/16、Scanner 19/20）
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "latest_segment_bars, expected_ready",
+    [(APP_FEATURE_WARMUP, False), (APP_FEATURE_WARMUP + 1, True)],
+)
+def test_app_latest_segment_feature_warmup_boundary(
+    monkeypatch, latest_segment_bars, expected_ready
+):
+    # 先行segmentは十分長く、総行数もAppの最低条件を満たす。
+    # 最新segmentだけがfeature warm-up境界の直前／直後になるよう構成する。
+    frame = make_frame(n=(211 + latest_segment_bars) * 4, tz="UTC", seed=43)
+    gap_start = 210 * 4
+    removed = frame.index[gap_start:gap_start + 4]
+    tail_start = gap_start + 4 + latest_segment_bars * 4
+    removed = removed.append(frame.index[tail_start:])
+    split_frame = frame.drop(index=removed)
+
+    ns, _st = _app_namespace(lambda: split_frame.copy())
+    out = ns["load_and_process_data"]("USDJPY=X", "90d", "4h")
+    if expected_ready:
+        assert out is not None
+        latest_segment_start = frame.index[gap_start + 4]
+        assert out.index[-1] >= latest_segment_start
+    else:
+        assert out is None
+
+
+@pytest.mark.parametrize(
+    "latest_segment_bars, expected_ready",
+    [(SCANNER_FEATURE_WARMUP, False), (SCANNER_FEATURE_WARMUP + 1, True)],
+)
+def test_scanner_latest_segment_feature_warmup_boundary(
+    monkeypatch, latest_segment_bars, expected_ready
+):
+    # Scannerの全体最低行数（220 bucket）を満たしたうえで、
+    # 最新segmentが19/20 bucketの境界にあることを検証する。
+    frame = make_frame(n=(211 + latest_segment_bars) * 4, tz="UTC", seed=44)
+    gap_start = 210 * 4
+    removed = frame.index[gap_start:gap_start + 4]
+    tail_start = gap_start + 4 + latest_segment_bars * 4
+    removed = removed.append(frame.index[tail_start:])
+    split_frame = frame.drop(index=removed)
+
+    stub_scanner_download(monkeypatch, split_frame)
+    result = scanner.bars("USDJPY=X", interval="4h", period="90d")
+    if expected_ready:
+        assert result is not None
+        latest_segment_start = frame.index[gap_start + 4]
+        assert result.attrs["latest_features"].index[-1] >= latest_segment_start
+    else:
+        assert result is None
