@@ -155,6 +155,27 @@ def test_app_forecast_is_not_scored_across_weekday_gap():
     assert "evaluated_close" not in result[0]
 
 
+
+def test_app_forecast_does_not_score_naive_saved_timestamp():
+    updater = _extract_app_forecast_updater()
+    idx = pd.date_range("2026-11-09 09:00", periods=3, freq="h", tz="UTC")
+    frame = pd.DataFrame({"Close": [150.0, 150.1, 150.2]}, index=idx)
+    item = {
+        "ticker": "USDJPY=X",
+        "interval": "1h",
+        "status": "PENDING",
+        "bar_timestamp": "2026-11-09T09:00:00",
+        "reference_close": 150.0,
+        "signal": "BUY",
+        "horizon_bars": 2,
+    }
+    result = updater([item], frame, "USDJPY=X", "1h")
+    assert result[0]["status"] == "PENDING"
+    assert "evaluated_close" not in result[0]
+    assert "evaluated_at" not in result[0]
+
+
+
 def test_app_forecast_scoring_remains_available_for_contiguous_window():
     updater = _extract_app_forecast_updater()
     idx = pd.date_range("2026-11-09 09:00", periods=3, freq="h", tz="UTC")
@@ -171,6 +192,28 @@ def test_app_forecast_scoring_remains_available_for_contiguous_window():
     result = updater([item], frame, "USDJPY=X", "1h")
     assert result[0]["status"] == "CORRECT"
     assert result[0]["evaluated_close"] == 150.2
+
+
+
+
+def test_entry_tracking_does_not_score_naive_saved_timestamp():
+    updater = _extract_app_entry_tracking_updater()
+    idx = pd.date_range("2026-11-09 09:00", periods=3, freq="h", tz="UTC")
+    frame = pd.DataFrame(
+        {"Low": [150.0, 150.0, 150.0], "High": [150.2, 150.2, 150.2]},
+        index=idx,
+    )
+    item = {
+        "ticker": "USDJPY=X",
+        "interval": "1h",
+        "status": "PENDING",
+        "bar_timestamp": "2026-11-09T09:00:00",
+        "candidate_price": 150.1,
+    }
+    result = updater([item], frame, "USDJPY=X", "1h")
+    assert result[0]["status"] == "PENDING"
+    assert "touch_bar_timestamp" not in result[0]
+    assert "evaluated_at" not in result[0]
 
 
 
