@@ -599,7 +599,10 @@ def update_forecast_history(items, df, ticker, interval, horizon=LOOKAHEAD_BARS)
     if df is None or df.empty:
         return items
     changed = False
-    idx = pd.DatetimeIndex(df.index)
+    try:
+        idx = pd.DatetimeIndex(df.index)
+    except (TypeError, ValueError, OverflowError):
+        return items
     # Provider bars must already be timezone-aware. Never reinterpret a naive
     # source index as UTC during forward scoring.
     if idx.tz is None or idx.hasnans:
@@ -611,7 +614,9 @@ def update_forecast_history(items, df, ticker, interval, horizon=LOOKAHEAD_BARS)
             continue
         try:
             saved_ts = pd.Timestamp(item["bar_timestamp"])
-            saved_ts = saved_ts.tz_localize("UTC") if saved_ts.tzinfo is None else saved_ts.tz_convert("UTC")
+            if pd.isna(saved_ts) or saved_ts.tzinfo is None:
+                continue
+            saved_ts = saved_ts.tz_convert("UTC")
             matches = np.flatnonzero(idx_utc == saved_ts)
             if len(matches) == 0:
                 # If the saved bar has rolled out of the provider's lookback window,
@@ -721,7 +726,15 @@ def update_entry_tracking_outcomes(items, df, ticker, interval, horizon=8):
     if df is None or df.empty:
         return items
     changed = False
-    idx = pd.DatetimeIndex(df.index)
+    try:
+        idx = pd.DatetimeIndex(df.index)
+    except (TypeError, ValueError, OverflowError):
+        return items
+    # Entry tracking is also an evaluation boundary: never reinterpret a
+    # timezone-naive or NaT-containing provider index as UTC.
+    if idx.tz is None or idx.hasnans:
+        return items
+    idx_utc = idx.tz_convert("UTC")
     for item in items:
         if item.get("ticker") != ticker or item.get("interval") != interval:
             continue
@@ -729,11 +742,9 @@ def update_entry_tracking_outcomes(items, df, ticker, interval, horizon=8):
             continue
         try:
             saved_ts = pd.Timestamp(item.get("bar_timestamp"))
-            if saved_ts.tzinfo is None:
-                saved_ts = saved_ts.tz_localize("UTC")
-            else:
-                saved_ts = saved_ts.tz_convert("UTC")
-            idx_utc = idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
+            if pd.isna(saved_ts) or saved_ts.tzinfo is None:
+                continue
+            saved_ts = saved_ts.tz_convert("UTC")
             future_positions = np.flatnonzero(idx_utc > saved_ts)
             if len(future_positions) == 0:
                 continue

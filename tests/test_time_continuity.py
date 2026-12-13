@@ -155,6 +155,46 @@ def test_app_forecast_is_not_scored_across_weekday_gap():
     assert "evaluated_close" not in result[0]
 
 
+
+
+def test_app_forecast_does_not_score_malformed_index():
+    updater = _extract_app_forecast_updater()
+    frame = pd.DataFrame({"Close": [150.0, 150.1]}, index=["not-a-time", "also-invalid"])
+    item = {
+        "ticker": "USDJPY=X",
+        "interval": "1h",
+        "status": "PENDING",
+        "bar_timestamp": "2026-11-09T09:00:00+00:00",
+        "reference_close": 150.0,
+        "signal": "BUY",
+        "horizon_bars": 1,
+    }
+    result = updater([item], frame, "USDJPY=X", "1h")
+    assert result[0]["status"] == "PENDING"
+    assert "evaluated_at" not in result[0]
+
+
+
+def test_app_forecast_does_not_score_naive_saved_timestamp():
+    updater = _extract_app_forecast_updater()
+    idx = pd.date_range("2026-11-09 09:00", periods=3, freq="h", tz="UTC")
+    frame = pd.DataFrame({"Close": [150.0, 150.1, 150.2]}, index=idx)
+    item = {
+        "ticker": "USDJPY=X",
+        "interval": "1h",
+        "status": "PENDING",
+        "bar_timestamp": "2026-11-09T09:00:00",
+        "reference_close": 150.0,
+        "signal": "BUY",
+        "horizon_bars": 2,
+    }
+    result = updater([item], frame, "USDJPY=X", "1h")
+    assert result[0]["status"] == "PENDING"
+    assert "evaluated_close" not in result[0]
+    assert "evaluated_at" not in result[0]
+
+
+
 def test_app_forecast_scoring_remains_available_for_contiguous_window():
     updater = _extract_app_forecast_updater()
     idx = pd.date_range("2026-11-09 09:00", periods=3, freq="h", tz="UTC")
@@ -171,6 +211,49 @@ def test_app_forecast_scoring_remains_available_for_contiguous_window():
     result = updater([item], frame, "USDJPY=X", "1h")
     assert result[0]["status"] == "CORRECT"
     assert result[0]["evaluated_close"] == 150.2
+
+
+
+
+
+def test_entry_tracking_does_not_score_malformed_index():
+    updater = _extract_app_entry_tracking_updater()
+    frame = pd.DataFrame(
+        {"Low": [150.0, 150.0], "High": [150.2, 150.2]},
+        index=["not-a-time", "also-invalid"],
+    )
+    item = {
+        "ticker": "USDJPY=X",
+        "interval": "1h",
+        "status": "PENDING",
+        "bar_timestamp": "2026-11-09T09:00:00+00:00",
+        "candidate_price": 150.1,
+    }
+    result = updater([item], frame, "USDJPY=X", "1h")
+    assert result[0]["status"] == "PENDING"
+    assert "touch_bar_timestamp" not in result[0]
+    assert "evaluated_at" not in result[0]
+
+
+
+def test_entry_tracking_does_not_score_naive_saved_timestamp():
+    updater = _extract_app_entry_tracking_updater()
+    idx = pd.date_range("2026-11-09 09:00", periods=3, freq="h", tz="UTC")
+    frame = pd.DataFrame(
+        {"Low": [150.0, 150.0, 150.0], "High": [150.2, 150.2, 150.2]},
+        index=idx,
+    )
+    item = {
+        "ticker": "USDJPY=X",
+        "interval": "1h",
+        "status": "PENDING",
+        "bar_timestamp": "2026-11-09T09:00:00",
+        "candidate_price": 150.1,
+    }
+    result = updater([item], frame, "USDJPY=X", "1h")
+    assert result[0]["status"] == "PENDING"
+    assert "touch_bar_timestamp" not in result[0]
+    assert "evaluated_at" not in result[0]
 
 
 
@@ -519,6 +602,57 @@ def test_weekend_rule_uses_utc_weekday_after_source_timezone_conversion():
     assert utc[0].weekday() == 5
     assert utc[1].weekday() == 0
     assert has_contiguous_hourly_window(utc)
+
+
+
+def _extract_app_entry_tracking_updater():
+    """Extract the production entry-tracking evaluator without running Streamlit UI."""
+    import ast
+    from datetime import datetime
+    from pathlib import Path
+    from zoneinfo import ZoneInfo
+
+    source = (Path(__file__).resolve().parents[1] / "app.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    node = next(
+        item for item in tree.body
+        if isinstance(item, ast.FunctionDef) and item.name == "update_entry_tracking_outcomes"
+    )
+    module = ast.Module(body=[node], type_ignores=[])
+    ast.fix_missing_locations(module)
+    namespace = {
+        "np": np,
+        "pd": pd,
+        "datetime": datetime,
+        "JST": ZoneInfo("Asia/Tokyo"),
+        "has_contiguous_hourly_window": has_contiguous_hourly_window,
+        "has_contiguous_four_hourly_window": has_contiguous_four_hourly_window,
+        "_normalise_timestamp": lambda value: pd.Timestamp(value).isoformat(),
+        "save_entry_tracking": lambda _items: None,
+    }
+    exec(compile(module, "app.py", "exec"), namespace)
+    return namespace["update_entry_tracking_outcomes"]
+
+
+def test_entry_tracking_does_not_score_timezone_naive_frame():
+    updater = _extract_app_entry_tracking_updater()
+    idx = pd.date_range("2026-11-09 09:00", periods=3, freq="h")
+    frame = pd.DataFrame(
+        {"Low": [150.0, 150.0, 150.0], "High": [150.2, 150.2, 150.2]},
+        index=idx,
+    )
+    item = {
+        "ticker": "USDJPY=X",
+        "interval": "1h",
+        "status": "PENDING",
+        "bar_timestamp": "2026-11-09T09:00:00+00:00",
+        "candidate_price": 150.1,
+    }
+    result = updater([item], frame, "USDJPY=X", "1h")
+    assert result[0]["status"] == "PENDING"
+    assert "touch_bar_timestamp" not in result[0]
+    assert "evaluated_at" not in result[0]
+
 
 
 def test_app_forecast_update_does_not_score_timezone_naive_frame():
