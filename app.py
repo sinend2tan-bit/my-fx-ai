@@ -722,6 +722,11 @@ def update_entry_tracking_outcomes(items, df, ticker, interval, horizon=8):
         return items
     changed = False
     idx = pd.DatetimeIndex(df.index)
+    # Entry tracking is also an evaluation boundary: never reinterpret a
+    # timezone-naive or NaT-containing provider index as UTC.
+    if idx.tz is None or idx.hasnans:
+        return items
+    idx_utc = idx.tz_convert("UTC")
     for item in items:
         if item.get("ticker") != ticker or item.get("interval") != interval:
             continue
@@ -733,7 +738,6 @@ def update_entry_tracking_outcomes(items, df, ticker, interval, horizon=8):
                 saved_ts = saved_ts.tz_localize("UTC")
             else:
                 saved_ts = saved_ts.tz_convert("UTC")
-            idx_utc = idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
             future_positions = np.flatnonzero(idx_utc > saved_ts)
             if len(future_positions) == 0:
                 continue
