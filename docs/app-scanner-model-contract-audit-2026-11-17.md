@@ -3,7 +3,7 @@
 Audit refresh: 2026-12-13
 Scope: static read-only review of the current `main` source. This is a contract inventory, not a performance comparison.
 Current main: `76d1fc7c65ef567f91de2a7230d62f3bd167f00e`.
-Source blobs: `app.py` `3867d13895efda5f7691b7b3ea0c6f5f86829499`; `scanner.py` `805429243ee7b6d387412449ab5ed0821a5a1978`; `aifx_indicator_utils.py` `f8f7d7e6c7a7b6b5c4d3e2f1a0b9c8d7e6f5a4b3`.
+Source blobs: `app.py` `3867d13895efda5f7691b7b3ea0c6f5f86829499`; `scanner.py` `805429243ee7b6d387412449ab5ed0821a5a1978`; `aifx_indicator_utils.py` `8273ec56aa0cfca32894a9806b89a1d1cb0ab03e`.
 
 ## Executive finding
 
