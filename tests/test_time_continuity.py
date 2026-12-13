@@ -519,3 +519,21 @@ def test_weekend_rule_uses_utc_weekday_after_source_timezone_conversion():
     assert utc[0].weekday() == 5
     assert utc[1].weekday() == 0
     assert has_contiguous_hourly_window(utc)
+
+
+def test_app_forecast_update_does_not_score_timezone_naive_frame():
+    updater = _extract_app_forecast_updater()
+    idx = pd.date_range("2026-11-09 09:00", periods=3, freq="h")
+    frame = pd.DataFrame({"Close": [150.0, 150.1, 150.2]}, index=idx)
+    item = {
+        "ticker": "USDJPY=X",
+        "interval": "1h",
+        "status": "PENDING",
+        "bar_timestamp": "2026-11-09T09:00:00+00:00",
+        "reference_close": 150.0,
+        "signal": "BUY",
+        "horizon_bars": 2,
+    }
+    result = updater([item], frame, "USDJPY=X", "1h")
+    assert result[0]["status"] == "PENDING"
+    assert "evaluated_close" not in result[0]
