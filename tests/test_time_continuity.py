@@ -15,6 +15,9 @@ from aifx_time_validation import (
     forward_hourly_bar_gap_allowed,
     has_contiguous_hourly_window,
     split_hourly_segments,
+    forward_four_hour_bar_gap_allowed,
+    has_contiguous_four_hourly_window,
+    split_four_hour_segments,
 )
 
 
@@ -385,3 +388,82 @@ def test_split_hourly_segments_rejects_duplicate_or_reverse_timestamps():
         frame = pd.DataFrame({"Close": [1.0, 2.0]}, index=index)
         with pytest.raises(ValueError):
             split_hourly_segments(frame)
+
+
+
+def test_four_hour_continuity_accepts_regular_bars_and_weekend_closure():
+    regular = pd.date_range("2026-11-09 00:00", periods=6, freq="4h", tz="UTC")
+    assert has_contiguous_four_hourly_window(regular)
+
+    weekend = pd.DatetimeIndex([
+        "2026-11-06 16:00+00:00",  # Friday last complete 4h bucket
+        "2026-11-09 00:00+00:00",  # Monday first complete 4h bucket
+    ])
+    assert (weekend[1] - weekend[0]) == pd.Timedelta(hours=56)
+    assert has_contiguous_four_hourly_window(weekend)
+
+    # A 4h bucket missing immediately after the regular weekend reopen must
+    # not be hidden by a broad 80h allowance.
+    missing_reopen_bucket = pd.DatetimeIndex([
+        "2026-11-06 16:00+00:00",
+        "2026-11-09 04:00+00:00",
+    ])
+    assert (missing_reopen_bucket[1] - missing_reopen_bucket[0]) == pd.Timedelta(hours=60)
+    assert not has_contiguous_four_hourly_window(missing_reopen_bucket)
+
+
+def test_four_hour_continuity_rejects_weekday_missing_bucket():
+    index = pd.DatetimeIndex([
+        "2026-11-09 00:00+00:00",
+        "2026-11-09 04:00+00:00",
+        "2026-11-09 12:00+00:00",
+        "2026-11-09 16:00+00:00",
+    ])
+    assert not has_contiguous_four_hourly_window(index)
+    assert not forward_four_hour_bar_gap_allowed(index[1], index[2])
+
+
+def test_four_hour_continuity_rejects_duplicate_reverse_and_off_grid():
+    duplicate = pd.DatetimeIndex([
+        "2026-11-09 00:00+00:00", "2026-11-09 00:00+00:00"
+    ])
+    reverse = pd.DatetimeIndex([
+        "2026-11-09 04:00+00:00", "2026-11-09 00:00+00:00"
+    ])
+    off_grid = pd.DatetimeIndex([
+        "2026-11-09 00:00+00:00", "2026-11-09 05:00+00:00"
+    ])
+    assert not has_contiguous_four_hourly_window(duplicate)
+    assert not has_contiguous_four_hourly_window(reverse)
+    assert not has_contiguous_four_hourly_window(off_grid)
+
+
+def test_split_four_hour_segments_splits_weekday_gap_but_keeps_weekend():
+    index = pd.DatetimeIndex([
+        "2026-11-06 16:00+00:00",
+        "2026-11-09 00:00+00:00",  # accepted weekend closure
+        "2026-11-09 04:00+00:00",
+        "2026-11-09 12:00+00:00",  # missing 08:00 bucket
+        "2026-11-09 16:00+00:00",
+    ])
+    frame = pd.DataFrame({"Close": range(len(index))}, index=index)
+    segments = split_four_hour_segments(frame)
+    assert [len(segment) for segment in segments] == [3, 2]
+    assert segments[0].index[0] == index[0]
+    assert segments[1].index[0] == index[3]
+
+
+def test_scanner_indicators_reset_after_four_hour_weekday_gap():
+    index = pd.date_range("2026-01-05 00:00", periods=80, freq="4h", tz="UTC")
+    gap_pos = 24  # Friday 00:00 UTC; a weekday missing bucket
+    frame = _synthetic_ohlcv(index.delete(gap_pos))
+    segments = split_four_hour_segments(frame)
+    out = pd.concat([
+        scanner.add_indicators(segment, require_full_ema200=False)
+        for segment in segments
+    ]).sort_index()
+    first_after_gap = index[gap_pos + 1]
+    later_after_gap = index[gap_pos + 2]
+    assert pd.isna(out.loc[first_after_gap, "Return_1"])
+    assert pd.isna(out.loc[first_after_gap, "Return_5"])
+    assert pd.notna(out.loc[later_after_gap, "Return_1"])
