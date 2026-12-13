@@ -599,7 +599,10 @@ def update_forecast_history(items, df, ticker, interval, horizon=LOOKAHEAD_BARS)
     if df is None or df.empty:
         return items
     changed = False
-    idx = pd.DatetimeIndex(df.index)
+    try:
+        idx = pd.DatetimeIndex(df.index)
+    except (TypeError, ValueError, OverflowError):
+        return items
     # Provider bars must already be timezone-aware. Never reinterpret a naive
     # source index as UTC during forward scoring.
     if idx.tz is None or idx.hasnans:
@@ -723,7 +726,10 @@ def update_entry_tracking_outcomes(items, df, ticker, interval, horizon=8):
     if df is None or df.empty:
         return items
     changed = False
-    idx = pd.DatetimeIndex(df.index)
+    try:
+        idx = pd.DatetimeIndex(df.index)
+    except (TypeError, ValueError, OverflowError):
+        return items
     # Entry tracking is also an evaluation boundary: never reinterpret a
     # timezone-naive or NaT-containing provider index as UTC.
     if idx.tz is None or idx.hasnans:
