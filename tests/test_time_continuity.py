@@ -3,6 +3,12 @@
 import numpy as np
 import pandas as pd
 
+from aifx_ohlc_validation import (
+    add_4h_bucket_diagnostics,
+    clean_ohlc_source,
+    ohlc_valid_mask,
+)
+
 import scanner
 from aifx_indicator_utils import ema_with_warmup
 from aifx_time_validation import (
@@ -218,6 +224,9 @@ def _app_load_and_process_with_frame(frame):
         "DEFAULT_SPREAD_PIPS": literal("DEFAULT_SPREAD_PIPS"),
         "LOOKAHEAD_BARS": literal("LOOKAHEAD_BARS"),
         "has_contiguous_hourly_window": has_contiguous_hourly_window,
+        "ohlc_valid_mask": ohlc_valid_mask,
+        "clean_ohlc_source": clean_ohlc_source,
+        "add_4h_bucket_diagnostics": add_4h_bucket_diagnostics,
         "_LOAD_STOP_REASONS": {},
         "_LOAD_STOP_WARNED": set(),
     }

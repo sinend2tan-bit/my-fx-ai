@@ -151,6 +151,7 @@ def test_save_success_writes_file_without_warning(rig):
     assert set(saved) == {
         "version",
         "features",
+        "data_contract_version",
         "model",
         "trained_at",
         "validation_balanced_accuracy",
