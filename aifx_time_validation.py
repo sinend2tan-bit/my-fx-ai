@@ -10,7 +10,13 @@ import pandas as pd
 
 
 def forward_hourly_bar_gap_allowed(prev_ts, next_ts):
-    """Return whether two adjacent hourly bars form an allowed time step."""
+    """Return whether two adjacent timezone-aware hourly bars form an allowed step.
+
+    Production callers normalize intraday provider timestamps to UTC before
+    invoking this rule. Naive timestamps are never assumed to be UTC.
+    """
+    if getattr(prev_ts, "tzinfo", None) is None or getattr(next_ts, "tzinfo", None) is None:
+        return False
     diff = next_ts - prev_ts
     if diff <= pd.Timedelta(0):
         return False
@@ -24,6 +30,8 @@ def forward_hourly_bar_gap_allowed(prev_ts, next_ts):
 def has_contiguous_hourly_window(index):
     """Return True only when every adjacent pair in an hourly window is valid."""
     timestamps = pd.DatetimeIndex(index)
+    if timestamps.tz is None or timestamps.hasnans:
+        return False
     return all(
         forward_hourly_bar_gap_allowed(timestamps[i], timestamps[i + 1])
         for i in range(len(timestamps) - 1)
