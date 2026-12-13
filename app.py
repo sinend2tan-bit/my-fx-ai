@@ -611,7 +611,9 @@ def update_forecast_history(items, df, ticker, interval, horizon=LOOKAHEAD_BARS)
             continue
         try:
             saved_ts = pd.Timestamp(item["bar_timestamp"])
-            saved_ts = saved_ts.tz_localize("UTC") if saved_ts.tzinfo is None else saved_ts.tz_convert("UTC")
+            if pd.isna(saved_ts) or saved_ts.tzinfo is None:
+                continue
+            saved_ts = saved_ts.tz_convert("UTC")
             matches = np.flatnonzero(idx_utc == saved_ts)
             if len(matches) == 0:
                 # If the saved bar has rolled out of the provider's lookback window,
@@ -734,10 +736,9 @@ def update_entry_tracking_outcomes(items, df, ticker, interval, horizon=8):
             continue
         try:
             saved_ts = pd.Timestamp(item.get("bar_timestamp"))
-            if saved_ts.tzinfo is None:
-                saved_ts = saved_ts.tz_localize("UTC")
-            else:
-                saved_ts = saved_ts.tz_convert("UTC")
+            if pd.isna(saved_ts) or saved_ts.tzinfo is None:
+                continue
+            saved_ts = saved_ts.tz_convert("UTC")
             future_positions = np.flatnonzero(idx_utc > saved_ts)
             if len(future_positions) == 0:
                 continue
