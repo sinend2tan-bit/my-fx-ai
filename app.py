@@ -600,7 +600,11 @@ def update_forecast_history(items, df, ticker, interval, horizon=LOOKAHEAD_BARS)
         return items
     changed = False
     idx = pd.DatetimeIndex(df.index)
-    idx_utc = idx.tz_localize("UTC") if idx.tz is None else idx.tz_convert("UTC")
+    # Provider bars must already be timezone-aware. Never reinterpret a naive
+    # source index as UTC during forward scoring.
+    if idx.tz is None or idx.hasnans:
+        return items
+    idx_utc = idx.tz_convert("UTC")
     close_values = pd.to_numeric(df["Close"], errors="coerce").to_numpy(dtype=float)
     for item in items:
         if item.get("ticker") != ticker or item.get("interval") != interval or item.get("status") != "PENDING":

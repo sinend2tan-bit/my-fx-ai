@@ -467,3 +467,73 @@ def test_scanner_indicators_reset_after_four_hour_weekday_gap():
     assert pd.isna(out.loc[first_after_gap, "Return_1"])
     assert pd.isna(out.loc[first_after_gap, "Return_5"])
     assert pd.notna(out.loc[later_after_gap, "Return_1"])
+
+
+def test_hourly_continuity_rejects_timezone_naive_inputs():
+    naive = pd.DatetimeIndex([
+        "2026-11-09 09:00",
+        "2026-11-09 10:00",
+    ])
+    assert not has_contiguous_hourly_window(naive)
+    assert not forward_hourly_bar_gap_allowed(naive[0], naive[1])
+    assert not scanner._forward_bar_gap_allowed(naive[0], naive[1])
+
+
+def test_dst_spring_forward_is_contiguous_after_utc_normalization():
+    # New York local clock skips 02:00, but the underlying UTC instants remain
+    # exactly one hour apart. Production callers normalize to UTC first.
+    local = pd.date_range(
+        "2026-03-08 00:00", periods=5, freq="h", tz="America/New_York"
+    )
+    utc = local.tz_convert("UTC")
+    assert list(local.hour) == [0, 1, 3, 4, 5]
+    assert all(
+        utc[i + 1] - utc[i] == pd.Timedelta(hours=1)
+        for i in range(len(utc) - 1)
+    )
+    assert has_contiguous_hourly_window(utc)
+
+
+def test_dst_fall_back_is_contiguous_after_utc_normalization():
+    # New York local 01:00 occurs twice with different offsets; those are
+    # distinct UTC instants, not duplicate bars.
+    local = pd.date_range(
+        "2026-11-01 00:00", periods=5, freq="h", tz="America/New_York"
+    )
+    utc = local.tz_convert("UTC")
+    assert list(local.hour) == [0, 1, 1, 2, 3]
+    assert utc.is_unique
+    assert all(
+        utc[i + 1] - utc[i] == pd.Timedelta(hours=1)
+        for i in range(len(utc) - 1)
+    )
+    assert has_contiguous_hourly_window(utc)
+
+
+def test_weekend_rule_uses_utc_weekday_after_source_timezone_conversion():
+    local = pd.DatetimeIndex([
+        "2026-11-08 08:00+09:00",  # Sunday in Tokyo, Saturday in UTC
+        "2026-11-09 09:00+09:00",  # Monday in Tokyo and UTC
+    ])
+    utc = local.tz_convert("UTC")
+    assert utc[0].weekday() == 5
+    assert utc[1].weekday() == 0
+    assert has_contiguous_hourly_window(utc)
+
+
+def test_app_forecast_update_does_not_score_timezone_naive_frame():
+    updater = _extract_app_forecast_updater()
+    idx = pd.date_range("2026-11-09 09:00", periods=3, freq="h")
+    frame = pd.DataFrame({"Close": [150.0, 150.1, 150.2]}, index=idx)
+    item = {
+        "ticker": "USDJPY=X",
+        "interval": "1h",
+        "status": "PENDING",
+        "bar_timestamp": "2026-11-09T09:00:00+00:00",
+        "reference_close": 150.0,
+        "signal": "BUY",
+        "horizon_bars": 2,
+    }
+    result = updater([item], frame, "USDJPY=X", "1h")
+    assert result[0]["status"] == "PENDING"
+    assert "evaluated_close" not in result[0]
