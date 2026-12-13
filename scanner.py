@@ -3677,7 +3677,7 @@ def normalize_forward_stats(stats):
 
 
 def _forward_bar_gap_allowed(prev_ts, next_ts):
-    """評価ウィンドウ内の隣り合う足の時刻差が許容範囲かを返す。
+    """評価ウィンドウ内の隣り合うtimezone-aware足の時刻差が許容範囲かを返す。
 
     許容するのは次の2つだけ。
     - ちょうど1時間（通常の連続した1時間足）
@@ -3688,6 +3688,10 @@ def _forward_bar_gap_allowed(prev_ts, next_ts):
     時刻の曜日は各タイムスタンプ自身のタイムゾーンで判定する。
     時刻差が正でないペア（重複・逆順）は不連続として扱う。
     """
+    # Naive timestamps have no defensible timezone and must not be
+    # interpreted as UTC or local exchange time by this continuity gate.
+    if getattr(prev_ts, "tzinfo", None) is None or getattr(next_ts, "tzinfo", None) is None:
+        return False
     diff = next_ts - prev_ts
     # 段階3（B-2／U-1）: 時刻差が正であることを必須条件とする。重複
     # （差がゼロ）・逆順（差が負）は週末ジャンプの判定に進まず不連続と
