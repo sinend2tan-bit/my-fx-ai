@@ -111,3 +111,53 @@ def test_same_feature_count_with_different_order_is_rejected():
         allowed_classes=(-1, 0, 1),
         model_type=FakeFittedModel,
     )
+
+def test_artifact_without_feature_names_is_rejected():
+    app_features, _, _, _ = _contracts()
+    model = FakeFittedModel(app_features)
+    del model.feature_names_in_
+
+    assert not model_matches_contract(
+        model,
+        expected_features=app_features,
+        allowed_classes=(-1, 0, 1),
+        model_type=FakeFittedModel,
+    )
+
+
+def test_artifact_missing_a_required_class_is_rejected():
+    app_features, _, _, _ = _contracts()
+    model = FakeFittedModel(app_features)
+    model.classes_ = [-1, 1]
+
+    assert not model_matches_contract(
+        model,
+        expected_features=app_features,
+        allowed_classes=(-1, 0, 1),
+        model_type=FakeFittedModel,
+    )
+
+
+def test_artifact_boolean_class_is_rejected_even_though_bool_equals_int():
+    app_features, _, _, _ = _contracts()
+    model = FakeFittedModel(app_features)
+    model.classes_ = [-1, 0, True]
+
+    assert not model_matches_contract(
+        model,
+        expected_features=app_features,
+        allowed_classes=(-1, 0, 1),
+        model_type=FakeFittedModel,
+    )
+
+
+def test_artifact_with_wrong_estimator_type_is_rejected():
+    app_features, _, _, _ = _contracts()
+
+    assert not model_matches_contract(
+        object(),
+        expected_features=app_features,
+        allowed_classes=(-1, 0, 1),
+        model_type=FakeFittedModel,
+    )
+
