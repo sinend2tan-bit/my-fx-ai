@@ -1,4 +1,5 @@
 """Malformed persisted class-label contract tests without market data."""
+import numpy as np
 import pytest
 
 from model_artifacts import model_matches_contract
@@ -62,3 +63,10 @@ def test_allowed_class_domain_must_be_unique_integral_non_boolean(allowed):
 
 def test_exact_unique_integral_classes_are_accepted():
     assert _matches([-1, 0, 1])
+
+
+def test_numpy_integer_class_labels_are_accepted():
+    assert _matches(
+        [np.int64(-1), np.int64(0), np.int64(1)],
+        allowed=(np.int64(-1), np.int64(0), np.int64(1)),
+    )
