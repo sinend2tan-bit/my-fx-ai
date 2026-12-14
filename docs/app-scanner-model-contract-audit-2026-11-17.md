@@ -2,7 +2,7 @@
 
 Audit refresh: 2026-12-13
 Scope: static read-only review of the current `main` source. This is a contract inventory, not a performance comparison.
-Current main: `76d1fc7c65ef567f91de2a7230d62f3bd167f00e`.
+Current main at refresh: `79d5608ab4ae4fcb9447427d6f87c21802ee1120` (includes the independently approved PR #106 artifact-class contract hardening).
 Source blobs: `app.py` `3867d13895efda5f7691b7b3ea0c6f5f86829499`; `scanner.py` `805429243ee7b6d387412449ab5ed0821a5a1978`; `aifx_indicator_utils.py` `8273ec56aa0cfca32894a9806b89a1d1cb0ab03e`.
 
 ## Executive finding
