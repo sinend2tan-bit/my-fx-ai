@@ -45,6 +45,10 @@ def test_float_class_labels_are_rejected(classes):
     assert not _matches(classes)
 
 
+def test_boolean_class_labels_are_rejected():
+    assert not _matches([-1, 0, True])
+
+
 def test_duplicate_classes_are_rejected_when_all_classes_are_not_required():
     assert not _matches([-1, 0, 0], require_all_classes=False)
 
