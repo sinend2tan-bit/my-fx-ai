@@ -12,6 +12,17 @@ from model_artifacts import model_matches_contract
 
 ROOT = Path(__file__).resolve().parents[1]
 
+APP_FEATURES_EXPECTED = (
+    "Return_1", "Return_5", "Dev_SMA20", "Dev_EMA200", "Dev_EMA20_200",
+    "Vol_Ratio", "RSI", "RSI_Diff", "MACD_Hist_Ratio", "BB_PctB", "ADX",
+    "ATR_Ratio", "Upper_Wick_Ratio", "Lower_Wick_Ratio", "Stoch_K", "CCI", "ROC",
+)
+SCANNER_FEATURES_EXPECTED = (
+    "Return_1", "Return_5", "Dev_SMA20", "Dev_EMA20", "Dev_EMA200",
+    "RSI", "RSI_Diff", "MACD_Hist_Ratio", "BB_PctB", "ADX", "ATR_Ratio",
+    "Upper_Wick_Ratio", "Lower_Wick_Ratio", "Stoch_K", "CCI", "ROC",
+)
+
 
 class FakeFittedModel:
     def __init__(self, feature_names):
@@ -40,8 +51,8 @@ def _contracts():
 def test_app_and_scanner_contracts_are_distinct_and_versioned():
     app_features, scanner_features, app_version, scanner_version = _contracts()
 
-    assert len(app_features) == 17
-    assert len(scanner_features) == 16
+    assert tuple(app_features) == APP_FEATURES_EXPECTED
+    assert tuple(scanner_features) == SCANNER_FEATURES_EXPECTED
     assert app_version == 11
     assert scanner_version == 24
     assert app_features != scanner_features
