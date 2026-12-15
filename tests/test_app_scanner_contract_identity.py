@@ -177,6 +177,21 @@ def test_artifact_float_class_labels_are_rejected():
     )
 
 
+def test_artifact_accepts_permuted_numpy_integer_class_labels():
+    import numpy as np
+
+    app_features, _, _, _ = _contracts()
+    model = FakeFittedModel(app_features)
+    model.classes_ = np.asarray([1, -1, 0], dtype=np.int64)
+
+    assert model_matches_contract(
+        model,
+        expected_features=app_features,
+        allowed_classes=(-1, 0, 1),
+        model_type=FakeFittedModel,
+    )
+
+
 def test_artifact_with_wrong_estimator_type_is_rejected():
     app_features, _, _, _ = _contracts()
 
