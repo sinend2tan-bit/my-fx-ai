@@ -151,6 +151,32 @@ def test_artifact_boolean_class_is_rejected_even_though_bool_equals_int():
     )
 
 
+def test_artifact_duplicate_class_label_is_rejected():
+    app_features, _, _, _ = _contracts()
+    model = FakeFittedModel(app_features)
+    model.classes_ = [-1, 0, 1, 1]
+
+    assert not model_matches_contract(
+        model,
+        expected_features=app_features,
+        allowed_classes=(-1, 0, 1),
+        model_type=FakeFittedModel,
+    )
+
+
+def test_artifact_float_class_labels_are_rejected():
+    app_features, _, _, _ = _contracts()
+    model = FakeFittedModel(app_features)
+    model.classes_ = [-1.0, 0.0, 1.0]
+
+    assert not model_matches_contract(
+        model,
+        expected_features=app_features,
+        allowed_classes=(-1, 0, 1),
+        model_type=FakeFittedModel,
+    )
+
+
 def test_artifact_with_wrong_estimator_type_is_rejected():
     app_features, _, _, _ = _contracts()
 
