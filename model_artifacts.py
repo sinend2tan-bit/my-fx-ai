@@ -38,10 +38,31 @@ def model_matches_contract(
         return False
 
     try:
-        allowed = set(allowed_classes)
-        if any(isinstance(value, bool) or value not in allowed for value in classes):
+        allowed_values = list(allowed_classes)
+        if not allowed_values or any(
+            isinstance(value, bool) or not isinstance(value, Integral)
+            for value in allowed_values
+        ):
             return False
-        if require_all_classes and set(classes) != allowed:
+        allowed = {int(value) for value in allowed_values}
+        if len(allowed) != len(allowed_values):
+            return False
+
+        # sklearn class labels are discrete class identifiers. Equality alone
+        # is insufficient here: bools/floats compare equal to integers, and a
+        # set comparison would hide duplicate class entries in malformed
+        # persisted artifacts.
+        if any(
+            isinstance(value, bool)
+            or not isinstance(value, Integral)
+            or int(value) not in allowed
+            for value in classes
+        ):
+            return False
+        normalized_classes = [int(value) for value in classes]
+        if len(set(normalized_classes)) != len(normalized_classes):
+            return False
+        if require_all_classes and set(normalized_classes) != allowed:
             return False
     except Exception:
         return False
